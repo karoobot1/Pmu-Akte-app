@@ -1,0 +1,98 @@
+# Baut die iOS-App in der Cloud.
+# - Bei jeder Änderung: Prüf-Build für den Simulator (ohne Signatur).
+# - Von Hand mit «hochladen»: signierter Build, der zu App Store Connect / TestFlight geht.
+#
+# Secrets für das Hochladen (Settings → Secrets and variables → Actions):
+#   APPLE_TEAM_ID   Team-ID des Apple-Entwicklerkontos
+#   ASC_KEY_ID      Key-ID des App-Store-Connect-API-Schlüssels (Rolle: Admin)
+#   ASC_ISSUER_ID   Issuer-ID
+#   ASC_KEY_P8      Inhalt der .p8-Datei
+name: iOS-App bauen
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      hochladen:
+        description: Zu App Store Connect / TestFlight hochladen
+        type: boolean
+        default: false
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      HOCHLADEN: ${{ inputs.hochladen && 'ja' || 'nein' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm install --no-audit --no-fund
+
+      - run: xcodebuild -version
+
+      - name: iOS-Projekt erzeugen
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: node scripts/ios-vorbereiten.mjs
+
+      - name: Prüf-Build für den Simulator
+        if: env.HOCHLADEN == 'nein'
+        run: |
+          xcodebuild build -quiet \
+            -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: API-Schlüssel ablegen
+        if: env.HOCHLADEN == 'ja'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+
+      - name: Archiv bauen
+        if: env.HOCHLADEN == 'ja'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          xcodebuild archive -quiet \
+            -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION=1.0 CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+
+      - name: Zu App Store Connect hochladen
+        if: env.HOCHLADEN == 'ja'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist ios/ExportOptions.plist \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Schlüssel entfernen
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
