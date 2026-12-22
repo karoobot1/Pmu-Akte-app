@@ -16,14 +16,21 @@ on:
         description: Zu App Store Connect / TestFlight hochladen
         type: boolean
         default: false
+      maschine:
+        description: Baumaschine (bei Engpass die andere versuchen)
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15-intel
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.ref }}-${{ inputs.maschine }}
   cancel-in-progress: true
 
 jobs:
   ios:
-    runs-on: macos-26
+    runs-on: ${{ inputs.maschine || 'macos-26' }}
     timeout-minutes: 45
     env:
       HOCHLADEN: ${{ inputs.hochladen && 'ja' || 'nein' }}
@@ -36,7 +43,11 @@ jobs:
 
       - run: npm install --no-audit --no-fund
 
-      - run: xcodebuild -version
+      - name: Neuestes Xcode 26 wählen
+        run: |
+          NEU="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -viE 'beta|candidate' | sort -V | tail -1)"
+          if [ -n "$NEU" ]; then sudo xcode-select -s "$NEU"; fi
+          xcodebuild -version
 
       - name: iOS-Projekt erzeugen
         env:
