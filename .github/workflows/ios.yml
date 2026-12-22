@@ -1,6 +1,6 @@
-# Baut die iOS-App in der Cloud.
-# - Bei jeder Änderung: Prüf-Build für den Simulator (ohne Signatur).
-# - Von Hand mit «hochladen»: signierter Build, der zu App Store Connect / TestFlight geht.
+# Baut die iOS-App in der Cloud. Start von Hand unter Actions → «Run workflow».
+# - Ohne Haken: Prüf-Build für den Simulator (ohne Signatur).
+# - Mit Haken «hochladen»: signierter Build, der zu App Store Connect / TestFlight geht.
 #
 # Secrets für das Hochladen (Settings → Secrets and variables → Actions):
 #   APPLE_TEAM_ID   Team-ID des Apple-Entwicklerkontos
@@ -10,8 +10,6 @@
 name: iOS-App bauen
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       hochladen:
@@ -60,7 +58,24 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           mkdir -p "$RUNNER_TEMP/keys"
-          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+          # Der eingefügte Schlüssel wird geprüft und sauber neu gesetzt
+          # (Zeilenumbrüche, Leerzeichen). Ausgegeben werden nur Längen, nie der Inhalt.
+          python3 - <<'PY'
+          import base64, os, re, sys
+          roh = os.environ.get('ASC_KEY_P8', '')
+          kern = re.sub(r'\s+', '', re.sub(r'-----[A-Z ]+-----', '', roh))
+          try:
+              der = base64.b64decode(kern, validate=True)
+          except Exception:
+              der = b''
+          print(f'Schlüssel-Prüfung: {len(roh)} Zeichen eingefügt, Kopfzeile vorhanden: {"BEGIN PRIVATE KEY" in roh}, Inhalt: {len(der)} Bytes')
+          if not 100 <= len(der) <= 300:
+              sys.exit('ASC_KEY_P8 enthält keinen gültigen Schlüssel. Bitte den Inhalt der Datei AuthKey_….p8 erneut einfügen.')
+          zeilen = [kern[i:i + 64] for i in range(0, len(kern), 64)]
+          pem = '-----BEGIN PRIVATE KEY-----\n' + '\n'.join(zeilen) + '\n-----END PRIVATE KEY-----\n'
+          ziel = os.path.join(os.environ['RUNNER_TEMP'], 'keys', 'AuthKey_' + os.environ['ASC_KEY_ID'] + '.p8')
+          open(ziel, 'w').write(pem)
+          PY
 
       - name: Archiv bauen
         if: env.HOCHLADEN == 'ja'
