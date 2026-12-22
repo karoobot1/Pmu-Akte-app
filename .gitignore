@@ -1,0 +1,5 @@
+node_modules/
+# Die nativen Projekte und die Bilddateien erzeugt der Build (scripts/ios-vorbereiten.mjs).
+ios/
+android/
+assets/
