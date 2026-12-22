@@ -1,0 +1,30 @@
+{
+  "appId": "com.pmuakte.app",
+  "appName": "PMU Akte+",
+  "webDir": "www",
+  "server": {
+    "url": "https://pmu-akte.com",
+    "allowNavigation": [
+      "pmu-akte.com",
+      "www.pmu-akte.com"
+    ],
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "appendUserAgent": "PMUAkteApp/1.0 iOS",
+    "contentInset": "never",
+    "backgroundColor": "#ffffff"
+  },
+  "android": {
+    "appendUserAgent": "PMUAkteApp/1.0 Android",
+    "backgroundColor": "#ffffff"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "launchShowDuration": 800,
+      "backgroundColor": "#ffffff",
+      "showSpinner": false
+    }
+  }
+}
